@@ -1,0 +1,168 @@
+/* Quiz Screen */
+.quiz-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 20px;
+}
+
+.progress-bar {
+  width: 100%;
+  height: 8px;
+  background-color: #e0e0e0;
+  border-radius: 4px;
+  margin-bottom: 20px;
+  overflow: hidden;
+}
+
+.progress {
+  height: 100%;
+  background-color: var(--accent-color);
+  width: 0%;
+  transition: width 0.3s ease;
+}
+
+.timer {
+  font-size: 1.2rem;
+  font-weight: bold;
+  color: var(--accent-color);
+}
+
+.flashcard-container {
+  perspective: 1000px;
+  margin-bottom: 30px;
+  height: 300px;
+}
+
+.flashcard {
+  width: 100%;
+  height: 100%;
+  position: relative;
+  transform-style: preserve-3d;
+  transition: transform 0.6s;
+  cursor: pointer;
+  border-radius: 15px;
+  box-shadow: var(--shadow);
+}
+
+.flashcard.flipped {
+  transform: rotateY(180deg);
+}
+
+.flashcard-front, .flashcard-back {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  backface-visibility: hidden;
+  border-radius: 15px;
+  padding: 30px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+}
+
+.flashcard-front {
+  background-color: white;
+  color: var(--dark-color);
+}
+
+.flashcard-back {
+  background-color: var(--primary-color);
+  color: white;
+  transform: rotateY(180deg);
+}
+
+.question-text {
+  font-size: 1.4rem;
+  text-align: center;
+  margin-bottom: 20px;
+}
+
+.options-container {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 15px;
+  width: 100%;
+  margin-top: 20px;
+}
+
+.option {
+  background-color: white;
+  border: 2px solid var(--secondary-color);
+  border-radius: 10px;
+  padding: 15px;
+  cursor: pointer;
+  transition: var(--transition);
+  text-align: center;
+  font-weight: 500;
+}
+
+.option:hover {
+  background-color: #f0f0f0;
+}
+
+.option.selected {
+  border-color: var(--primary-color);
+  background-color: #e8f0fe;
+}
+
+.option.correct {
+  border-color: var(--correct-color);
+  background-color: #d4f8e8;
+}
+
+.option.wrong {
+  border-color: var(--wrong-color);
+  background-color: #fde8e6;
+}
+
+.answer-text {
+  font-size: 1.5rem;
+  text-align: center;
+  margin-bottom: 20px;
+}
+
+.feedback {
+  margin-top: 20px;
+  font-size: 1.2rem;
+}
+
+.quiz-controls {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 20px;
+}
+
+.quiz-controls button {
+  margin: 0 5px;
+}
+
+@media (max-width: 768px) {
+  .flashcard-container {
+    height: 350px;
+  }
+
+  .options-container {
+    grid-template-columns: 1fr;
+  }
+
+  .question-text {
+    font-size: 1.2rem;
+  }
+}
+
+@media (max-width: 480px) {
+  .flashcard-container {
+    height: 400px;
+  }
+
+  .quiz-controls {
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .quiz-controls button {
+    width: 100%;
+  }
+}
