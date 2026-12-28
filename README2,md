@@ -1,0 +1,217 @@
+EcoSort: Azure Permissions Guide 
+
+Trainer / Azure administrator only — GitHub Actions with OIDC 
+
+1. Separation of responsibilities 
+
+The trainer or authorized Azure administrator creates the access boundary before students begin. Student users do not create Microsoft Entra applications, service principals, federated credentials or Azure RBAC role assignments. They receive only pre-assigned resource-level permissions. Use a separate training subscription or policy-governed sandbox. 
+
+Boundary 
+
+Created by / purpose 
+
+Workload resource group 
+
+Trainer precreates rg-ecosort-t01 in approved region. Students provision VNet, subnet, NSG, NIC, public IP, VM and OS disk using Terraform. 
+
+Control resource group 
+
+Trainer precreates rg-ecosort-t01-control, a storage account with private releases container, a pipeline identity and a VM runtime identity. Students cannot manage the control group. 
+
+Student group 
+
+Existing Entra security group for each team; identity administrator creates group and adds team members. 
+
+GitHub 
+
+Trainer owns private team repository, configures branch protection and OIDC trust; students have contribution and PR access, not repository administration. 
+
+2. Azure student role assignments 
+
+Principal / role 
+
+Scope and purpose 
+
+Student team group: Virtual Machine Contributor 
+
+Workload RG only. Create/manage Linux VM and managed disks, VM configuration and power operations. Does not give subscription-wide access. 
+
+Student team group: Network Contributor 
+
+Workload RG only. Create/manage VNet, subnet, NSG, NIC and public IP. No access outside team scope. 
+
+Student team group: Reader 
+
+Workload RG only. Resource inventory and read-only verification. 
+
+Student team group: Managed Identity Operator 
+
+Exact VM runtime user-assigned managed identity only. Enables assignment to VM; not pipeline identity. No permission to grant RBAC. 
+
+Optional: Cost Management Reader 
+
+Trainer-approved workload scope where supported, or trainer provides cost export. No budget/billing write permission. 
+
+Do not assign Owner, User Access Administrator, Role Based Access Control Administrator, Global Administrator or subscription-wide Contributor to students. Team VM administration (SSH/sudo) is not Azure administrative access; if even guest-OS sudo is prohibited, trainer executes the reviewed configuration and fault steps on their behalf. 
+
+ 
+
+3. Pipeline and VM managed identities 
+
+Identity / role 
+
+Scope and permitted operation 
+
+Pipeline UAMI: Reader 
+
+Exact team workload RG. Read-only resource discovery and Azure Login verification. 
+
+Pipeline UAMI: Storage Blob Data Contributor 
+
+Exact releases container. Upload/download versioned artifacts; this role also permits blob deletion within that container. Keep versioned releases and enable soft delete if approved. 
+
+Pipeline UAMI: custom VM release executor 
+
+Exact Azure VM scope only after provisioning. Actions: Microsoft.Compute/virtualMachines/read and Microsoft.Compute/virtualMachines/runCommand/action for action Run Command. 
+
+VM runtime UAMI: Storage Blob Data Reader 
+
+Exact releases container. Download release ZIP/checksum using managed identity; cannot upload, delete or deploy. 
+
+Pipeline/VM UAMI: optional Reader 
+
+Exact storage account if ARM endpoint/resource lookup is needed. Blob authentication still uses container data roles. 
+
+The pipeline identity must not be attached to the VM. Only the repository and protected branch matching its OIDC trust can obtain pipeline tokens. The VM runtime UAMI is attached through student Terraform and has read-only artifact access. Because Run Command executes scripts with elevated guest privileges, protect the pipeline YAML and require trainer review before privileged deployment runs. Students must not receive the identity credentials. 
+
+If the action Run Command custom role is not supported by sandbox policy, Virtual Machine Contributor at the exact VM scope is a broader fallback only with trainer approval. Managed Run Command (runCommands/write) is a different API and is not required by this assignment. 
+
+4. Trainer permissions and provider readiness 
+
+An authorized operator needs resource creation access, roleAssignments/write and roleDefinitions/write at intended scopes (for example Contributor + Role Based Access Control Administrator) to bootstrap access. An identity administrator handles Entra group membership. 
+
+Register Microsoft.Compute, Microsoft.Network, Microsoft.ManagedIdentity and Microsoft.Storage before student provisioning. Check regional VM quota, allowed SKU, Azure Policy and resource provider availability. 
+
+Use budget alerts and approved resource names/locations. Budget alerts are advisory, not a guaranteed hard spending cap. Do not give students access to the trainer control Terraform state. 
+
+ 
+
+5. Trainer bootstrap and IaC sequence 
+
+Create both resource groups, standard LRS storage account (HTTPS required, public blob access disabled, private container named releases), and two user-assigned managed identities in the control group. Use a unique storage account name. Allow authenticated network reachability for the hosted agent and VM; private endpoints/agents are an optional advanced design. 
+
+Assign student roles at workload RG scope and Managed Identity Operator at the runtime identity scope only. Assign pipeline Blob Data Contributor and runtime Blob Data Reader at the container scope. Assign pipeline Reader at the workload RG. 
+
+Record the runtime resource ID/client ID, pipeline client ID, tenant ID, subscription ID and storage account/container. Supply only these identifiers plus resource-group and repository details to students. 
+
+Student Terraform creates the VM and attaches runtime UAMI. Trainer verifies the returned VM resource ID belongs to the team, then grants pipeline custom VM release role at that exact VM. 
+
+Complete GitHub OIDC federation for the approved repository and main branch. Verify role propagation before testing. 
+
+Trainer Terraform resource mapping 
+
+Terraform resource 
+
+Purpose / configuration 
+
+azurerm_resource_group 
+
+Control + workload groups; trainer-owned state. 
+
+azurerm_storage_account / azurerm_storage_container 
+
+Private releases container. Disable anonymous blob access. Use Entra data-plane authorization for provisioning as required by provider/network policy. 
+
+azurerm_user_assigned_identity 
+
+Separate pipeline and runtime identities with distinct permissions. 
+
+azurerm_federated_identity_credential 
+
+Pipeline identity only; use exact GitHub issuer, subject and Azure token-exchange audience (see section 6). 
+
+azurerm_role_assignment 
+
+Assign role_definition_name or role_definition_id, principal_id = Entra group object ID or identity principal ID, scope matching matrix; never use client ID as principal_id. 
+
+azurerm_role_definition 
+
+Custom release role assignable at workload RG; VM role assignment is at exact VM resource ID. 
+
+Use separate trainer and student state. Trainer can maintain the stage-one access resources, then add the exact VM role assignment in stage two. Set provider registration outside student Terraform if the student cannot register providers. 
+
+ 
+
+6. GitHub Actions OIDC setup 
+
+Trainer creates a private GitHub repository per team. Give students Write access only; keep repository administration with the trainer. Protect main, require passing CI checks and trainer review of workflow/deployment changes; block force pushes and direct pushes. Use a plan supporting private-repository branch protection. If unavailable, keep Azure trust disabled until the trainer has an enforced main-only merge boundary. 
+
+Azure Portal: Managed Identities → select pipeline UAMI → Federated credentials → Add credential. Configure a GitHub branch credential for the approved owner, repository and main; use manual/Other issuer if the generated subject does not match. The deployment job does not use a GitHub environment in this baseline. 
+
+Set issuer to https://token.actions.githubusercontent.com and audience to api://AzureADTokenExchange (Azure public cloud). Set subject to the exact GitHub token sub claim, as outlined below. Do not authorize PR, wildcard repository, or uncontrolled branch subjects. 
+
+Exact subject formats 
+
+Legacy repository: repo:OWNER/REPO:ref:refs/heads/main 
+
+Immutable subject: repo:OWNER@OWNER-ID/REPO@REPO-ID:ref:refs/heads/main 
+
+GitHub documents immutable default subjects for repositories created after July 15, 2026 (and renamed/transferred repositories after that date); older repositories may use the legacy format. Check the actual sub claim and use the exact case-sensitive value. Obtain owner/repo IDs from GitHub repository metadata. Inspect only approved non-secret claims; never print or save the JWT. 
+
+If the trainer opts for a protected GitHub environment instead, use its exact environment subject, not the branch subject. Restrict environment deployment to main and configure review rules where supported. Do not enable both subject patterns unnecessarily. 
+
+GitHub repository configuration 
+
+Actions secret / variable 
+
+Value supplied by trainer 
+
+AZURE_CLIENT_ID 
+
+Pipeline UAMI client ID (not its principal ID). 
+
+AZURE_TENANT_ID 
+
+Azure tenant ID. 
+
+AZURE_SUBSCRIPTION_ID 
+
+Training subscription ID. 
+
+Repository variables 
+
+Team RG, VM name, storage account, container and runtime UAMI client ID. No access keys or passwords. 
+
+Settings → Secrets and variables → Actions. Store the three Azure identifiers as Actions secrets; use variables for non-secret deployment configuration. The identifiers are not long-lived authenticators. 
+
+ 
+
+7. Workflow authentication and verification 
+
+Only the reviewed deployment job on a push to main requests permissions id-token: write and contents: read. Use the azure/login action with OIDC and the three identifiers. The PR job needs only contents: read. Do not use pull_request_target to run untrusted code with credentials. Pin third-party actions to reviewed commit SHAs. 
+
+Verify Azure authentication using az account show without exposing tokens. Upload artifacts with az storage blob upload --auth-mode login. Invoke action Run Command on the exact VM using az vm run-command invoke with RunShellScript. Check script results and fail the workflow unless the deployment success marker and version match. 
+
+VM-side authentication: az login --identity --client-id <runtime-client-id> --allow-no-subscriptions. Download artifacts with --auth-mode login and verify their SHA-256 checksums. No storage keys, SAS, service principal secrets or personal cloud credentials in Git. 
+
+8. Verification and teardown 
+
+Confirm group access, role names and actual scope in Azure Portal IAM. Confirm student cannot create role assignments or modify control RG. Check OIDC login on reviewed main push, blob upload and VM Run Command against own VM only. Confirm PR workflow cannot obtain deployment identity. 
+
+The VM needs outbound HTTPS to Azure services, package repositories and approved sources. Restrict SSH to approved IP; use loopback monitoring (no extra Azure role for Grafana, Prometheus or exporters). Allow trainer-approved OS package installation. 
+
+Export pipeline and dashboard evidence. Remove exact VM deployment role before deleting workload; remove federation and GitHub repository deployment identifiers after lab. Trainer deletes control storage/RGs only after retention approval. 
+
+Official reference material 
+
+Microsoft: GitHub Actions authentication to Azure — Open official documentation 
+
+GitHub: OIDC reference and immutable subjects — Open official documentation 
+
+GitHub: protected branches — Open official documentation 
+
+Microsoft: Azure blob data role assignments — Open official documentation 
+
+Microsoft: compute RBAC operations — Open official documentation 
+
+Microsoft: Linux VM action Run Command — Open official documentation 
